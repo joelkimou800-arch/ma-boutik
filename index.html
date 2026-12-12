@@ -132,7 +132,7 @@ async function doAuth(){
  }catch(e){msg(e.message,'err');busy(false)}}
 function shopView(){
  var n=h('input',{id:'sn',autocomplete:'organization',placeholder:'Ex : Boutique Aya',maxlength:'60'});
- view(head('Créez votre boutique','Donnez un nom à votre boutique. Vous pourrez le changer plus tard.'),h('div',{class:'card'},lab('Nom de la boutique',n),btn('Créer ma boutique','',doShop,'go'),h('p',{id:'msg',class:'msg'}),btn('Se déconnecter','soft',logout)))}
+ view(head('Créez votre boutique','Donnez un nom à votre boutique. Vous pourrez le changer plus tard.'),h('div',{class:'card'},lab('Nom de la boutique',n),btn('Créer ma boutique','',doShop,'go'),h('p',{id:'msg',class:'msg'}),h('p',{class:'sm',style:'margin-top:14px',text:'Vous travaillez pour quelqu’un d’autre ?'}),btn('J’ai un code d’invitation','soft',joinView),btn('Se déconnecter','soft',logout)))}
 async function doShop(){
  var n=$('sn').value.trim();
  if(n.length<2){msg('Le nom doit faire au moins 2 caractères.','err');return}
@@ -142,8 +142,9 @@ async function doShop(){
 async function loadAll(){await loadAll0();OFF=false;saveCache()}
 async function loadAll0(){
  var b=encodeURIComponent(CT.b.id);
- var r=await Promise.all([call('/rest/v1/categories?select=id,nom&boutique_id=eq.'+b+'&order=nom'),call('/rest/v1/produits?select=id,nom,prix_achat,prix_vente,quantite,seuil_alerte,categorie_id,photo_path&archive=eq.false&boutique_id=eq.'+b+'&order=nom'),call('/rest/v1/clients?select=id,nom,telephone&boutique_id=eq.'+b+'&order=nom')]);
+ var r=await Promise.all([call('/rest/v1/categories?select=id,nom&boutique_id=eq.'+b+'&order=nom'),call('/rest/v1/produits?select=id,nom,prix_vente,quantite,seuil_alerte,categorie_id,photo_path&archive=eq.false&boutique_id=eq.'+b+'&order=nom'),call('/rest/v1/clients?select=id,nom,telephone&boutique_id=eq.'+b+'&order=nom')]);
  CT.cats=r[0]||[];CT.prods=r[1]||[];CT.clients=r[2]||[];
+ if(can()){try{var cs=await call('/rest/v1/rpc/produits_couts',{method:'POST',body:{p_boutique:CT.b.id}}),mp={};cs.forEach(function(x){mp[x.produit_id]=x.prix_achat});CT.prods.forEach(function(p){p.prix_achat=mp[p.id]||0})}catch(e){if(e.offline)throw e}}
  var paths=CT.prods.map(function(p){return p.photo_path}).filter(Boolean);
  if(paths.length){try{var s=await call('/storage/v1/object/sign/produits',{method:'POST',body:{expiresIn:3600,paths:paths}});s.forEach(function(x){if(x.signedURL)PH[x.path]=API+'/storage/v1'+x.signedURL})}catch(e){}}}
 async function upload(path,blob){
@@ -163,7 +164,7 @@ function homeView(){
  view(head(b.nom,OFF?'Mode hors connexion':'Votre boutique est prête.'),
   OFF||pend?h('div',{class:'card warn'},h('b',{text:OFF?'Pas de connexion internet':'Ventes en attente d’envoi'}),h('p',{class:'sm',style:'margin-top:6px',text:pend?pend+' vente(s) enregistrée(s) sur ce téléphone, envoyée(s) dès le retour du réseau.':'Vous pouvez continuer à vendre : tout sera envoyé ensuite.'}),(!OFF&&pend)?btn('Envoyer maintenant','soft',function(){syncOutbox(true)}):null):null,
   btn('Nouvelle vente','',function(){CART=[];SALE={cl:'',rt:'montant',rv:'',pays:[{m:'especes',a:''}]};saleView()}),
-  btn('Historique des ventes','soft',function(){histView()}),btn('Produits et stock','soft',listView),btn('Clients','soft',function(){clientsView()}),can()&&!OFF?btn('Catégories','soft',catsView):null,can()?btn('Fournisseurs','soft',function(){fournView()}):null,can()?btn('Dépenses et résultat','soft',function(){depView()}):null,
+  btn('Historique des ventes','soft',function(){histView()}),btn('Produits et stock','soft',listView),btn('Clients','soft',function(){clientsView()}),can()&&!OFF?btn('Catégories','soft',catsView):null,can()?btn('Fournisseurs','soft',function(){fournView()}):null,can()?btn('Dépenses et résultat','soft',function(){depView()}):null,CT.role==='proprietaire'?btn('Équipe','soft',function(){equipeView()}):null,
   h('div',{class:'card'},row('Votre rôle',ROLES[CT.role]||CT.role),row('Formule',CT.ab&&CT.ab.formule?CT.ab.formule.nom:'Découverte'),row('Abonnement',CT.ab?(STAT[CT.ab.statut]||CT.ab.statut):'Actif'),row('Produits',String(CT.prods.length)),row('Stock faible ou en rupture',String(low)),can()?row('Valeur du stock',F(val)):null,row('Connecté avec',S.user&&S.user.email||'')),
   btn('Se déconnecter','soft',logout))}
 
@@ -202,7 +203,7 @@ function formView(p){
    var body={nom:n,categorie_id:cat.value||null,prix_achat:a,prix_vente:v,seuil_alerte:sl};
    if(file){var np=CT.b.id+'/'+crypto.randomUUID()+'.jpg';await upload(np,await shrink(file));body.photo_path=np}
    if(edit){await call('/rest/v1/produits?id=eq.'+p.id,{method:'PATCH',body:body});if(file&&old){try{await fetch(API+'/storage/v1/object/produits/'+old,{method:'DELETE',headers:hdr(S.access_token)})}catch(e){}}}
-   else{body.boutique_id=CT.b.id;var r=await call('/rest/v1/produits',{method:'POST',body:body,prefer:true});if(s0>0)await call('/rest/v1/rpc/mouvement_stock',{method:'POST',body:{p_produit:r[0].id,p_type:'entree',p_quantite:s0,p_motif:'Stock initial'}})}
+   else{body.boutique_id=CT.b.id;var r=await call('/rest/v1/produits?select=id',{method:'POST',body:body,prefer:true});if(s0>0)await call('/rest/v1/rpc/mouvement_stock',{method:'POST',body:{p_produit:r[0].id,p_type:'entree',p_quantite:s0,p_motif:'Stock initial'}})}
    await loadAll();listView()})},'go');
  view(bar(edit?'Modifier le produit':'Nouveau produit',edit?function(){detailView(p.id)}:listView),h('div',{class:'card'},pre,lab('Photo (facultative)',f),lab('Nom du produit',nom),lab('Catégorie',cat),h('div',{class:'two'},lab('Prix d’achat (FCFA)',pa),lab('Prix de vente (FCFA)',pv)),m,h('div',{class:edit?'':'two'},lab('Seuil d’alerte de stock',se),edit?null:lab('Stock initial',st)),go,h('p',{id:'msg',class:'msg',role:'status'}),del))}
 async function detailView(id,mv){
@@ -474,6 +475,44 @@ async function commandeView(id,back){
   out.push(h('div',{class:'card'},h('b',{text:'Payer le fournisseur'}),lab('Montant',a),lab('Moyen de paiement',m),btn('Enregistrer le paiement','soft',function(){var n=Math.round(Number(a.value));if(!(n>0)||n>reste){msg('Montant invalide (maximum '+F(reste)+').','err');return}run(async function(){await call('/rest/v1/rpc/payer_fournisseur',{method:'POST',body:{p_commande:id,p_moyen:m.value,p_montant:n}});commandeView(id,back)})}),h('p',{id:'msg',class:'msg',role:'status'})))}
  if(c.statut==='en_attente'&&c.paye===0){var d=btn('Supprimer cette commande','red',function(){if(!d.dataset.s){d.dataset.s=1;d.textContent='Confirmer la suppression';return}run(async function(){await call('/rest/v1/commandes_fournisseur?id=eq.'+id,{method:'DELETE'});back()})});out.push(d)}
  view.apply(null,out)}
+
+/* ---------- équipe ---------- */
+function joinView(){
+ var c=h('input',{placeholder:'XXXX-XXXX-XXXX',autocapitalize:'characters',autocomplete:'off',maxlength:'20'});
+ view(head('Rejoindre une boutique','Entrez le code donné par le propriétaire.'),h('div',{class:'card'},lab('Code d’invitation',c),btn('Rejoindre','',function(){var v=c.value.trim();if(v.length<8){msg('Entrez le code complet.','err');return}
+  run(async function(){var r=await call('/rest/v1/rpc/rejoindre_boutique',{method:'POST',body:{p_code:v}});
+   if(!r.ok){var m={invalide:'Code invalide ou expiré.',trop_de_tentatives:'Trop de tentatives. Réessayez dans une heure.',deja_membre:'Ce compte appartient déjà à une boutique.'};throw new Error(m[r.raison]||'Code refusé.')}
+   await start()})},'go'),h('p',{id:'msg',class:'msg',role:'status'}),btn('Retour','soft',shopView)))}
+async function equipeView(code){
+ SCREEN='equipe';if(OFF){needNet('Équipe');return}
+ var ms=[],inv=[],err='';
+ try{var r=await Promise.all([call('/rest/v1/membres?select=user_id,role,email&boutique_id=eq.'+enc(CT.b.id)+'&order=role'),call('/rest/v1/invitations?select=id,role,cree_le,expire_le&boutique_id=eq.'+enc(CT.b.id)+'&utilisee_par=is.null&expire_le=gt.'+enc(new Date().toISOString())+'&order=cree_le.desc')]);ms=r[0];inv=r[1]}
+ catch(e){err=e.offline?'Pas de connexion internet.':e.message}
+ var out=[bar('Équipe',homeView)];
+ if(code){out.push(h('div',{class:'card warn'},h('b',{text:'Code d’invitation'}),h('div',{class:'big',style:'letter-spacing:1px',text:code}),h('p',{class:'sm',text:'Valable 7 jours, utilisable une seule fois. Il ne sera plus affiché : envoyez-le maintenant.'}),
+  btn('Partager le code','',function(){var t='Rejoins '+CT.b.nom+' sur MA BOUTIK : '+location.href.split('#')[0]+' — crée ton compte, puis touche « J’ai un code d’invitation » et entre : '+code;if(navigator.share)navigator.share({text:t}).catch(function(){});else{try{navigator.clipboard.writeText(t);toast('Message copié.')}catch(e){toast(code)}}})))}
+ if(err)out.push(h('p',{class:'msg err',text:err}));
+ var rl=sel([['vendeur','Vendeur'],['gerant','Gérant']],'vendeur','Rôle de la personne invitée');
+ out.push(h('div',{class:'card'},h('b',{text:'Inviter une personne'}),lab('Rôle',rl),h('p',{class:'sm',style:'margin-top:8px',text:'Vendeur : vend, voit les produits et les clients, sans prix d’achat ni chiffres de gestion. Gérant : tout sauf l’équipe.'}),btn('Créer un code d’invitation','',function(){run(async function(){var c=await call('/rest/v1/rpc/creer_invitation',{method:'POST',body:{p_boutique:CT.b.id,p_role:rl.value}});equipeView(c)})},'go'),h('p',{id:'msg',class:'msg',role:'status'})));
+ out.push(h('h2',{style:'margin-top:18px;font-size:16px',text:'Membres'}));
+ ms.forEach(function(m){var me=m.user_id===S.user.id,c=h('div',{class:'card',style:'margin-top:10px'},h('b',{text:(m.email||'Membre')+(me?' (vous)':'')}),h('div',{class:'sm',text:ROLES[m.role]||m.role}));
+  if(m.role!=='proprietaire'){var r2=sel([['vendeur','Vendeur'],['gerant','Gérant']],m.role,'Rôle');r2.onchange=function(){run2(async function(){await call('/rest/v1/rpc/changer_role',{method:'POST',body:{p_boutique:CT.b.id,p_user:m.user_id,p_role:r2.value}});toast('Rôle modifié.');equipeView()})};c.appendChild(r2);
+   var d=btn('Retirer de l’équipe','red',function(){if(!d.dataset.s){d.dataset.s=1;d.textContent='Confirmer le retrait';return}run2(async function(){await call('/rest/v1/rpc/retirer_membre',{method:'POST',body:{p_boutique:CT.b.id,p_user:m.user_id}});equipeView()})});c.appendChild(d)}
+  out.push(c)});
+ if(inv.length){out.push(h('h2',{style:'margin-top:18px;font-size:16px',text:'Invitations en attente'}));
+  inv.forEach(function(i){var d=btn('Annuler cette invitation','red',function(){run2(async function(){await call('/rest/v1/invitations?id=eq.'+i.id,{method:'DELETE'});equipeView()})});out.push(h('div',{class:'card',style:'margin-top:10px'},h('b',{text:ROLES[i.role]||i.role}),h('div',{class:'sm',text:'Expire le '+dfr(i.expire_le)}),d))})}
+ out.push(btn('Activité de l’équipe','soft',function(){activiteView()}));
+ view.apply(null,out)}
+async function activiteView(){
+ var ms=[],vs=[],mv=[];
+ try{var r=await Promise.all([call('/rest/v1/membres?select=user_id,email&boutique_id=eq.'+enc(CT.b.id)),call('/rest/v1/ventes?select=numero,total,cree_le,vendeur_id&boutique_id=eq.'+enc(CT.b.id)+'&order=cree_le.desc&limit=40'),call('/rest/v1/mouvements_stock?select=type,quantite,motif,cree_le,user_id,produit:produits(nom)&boutique_id=eq.'+enc(CT.b.id)+'&order=cree_le.desc&limit=40')]);ms=r[0];vs=r[1];mv=r[2]}catch(e){toast(e.message);return}
+ var who={};ms.forEach(function(m){who[m.user_id]=m.email||'Membre'});
+ var ev=[];vs.forEach(function(v){ev.push({t:v.cree_le,u:v.vendeur_id,x:'Vente '+v.numero+' · '+F(v.total)})});
+ mv.forEach(function(m){ev.push({t:m.cree_le,u:m.user_id,x:(TYPES[m.type]||m.type)+' '+(m.quantite>0?'+':'')+m.quantite+' · '+(m.produit?m.produit.nom:'produit')+(m.motif?' ('+m.motif+')':'')})});
+ ev.sort(function(a,b){return a.t<b.t?1:-1});
+ var box=h('div');ev.slice(0,60).forEach(function(e){box.appendChild(h('div',{class:'item'},h('div',{class:'mid'},h('b',{text:e.x}),h('small',{text:dfr(e.t)+' · '+(who[e.u]||'Ancien membre')}))))});
+ if(!ev.length)box.appendChild(h('p',{class:'sub',style:'margin-top:16px',text:'Aucune activité pour l’instant.'}));
+ view(bar('Activité de l’équipe',function(){equipeView()}),box)}
 load();start();
 </script>
 </body>
