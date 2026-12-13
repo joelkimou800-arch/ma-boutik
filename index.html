@@ -59,7 +59,9 @@ img.photo{display:block;width:100%;max-height:260px;object-fit:cover;border-radi
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#14211B;color:#fff;padding:10px 16px;border-radius:99px;font-size:14px;z-index:50;max-width:90%;text-align:center}
 .warn{background:#FFF4E0;border-color:#F0D9A8}
 .facture h2{font-size:20px;margin:4px 0}.facture .row{font-size:14px}
-@media print{body *{visibility:hidden}.facture,.facture *{visibility:visible}.facture{position:absolute;left:0;top:0;width:100%;border:0}}
+@media print{body *{visibility:hidden}.facture,.facture *,.report,.report *{visibility:visible}.facture,.report{position:absolute;left:0;top:0;width:100%;border:0}}
+.k2{font-size:18px!important}.report h2{font-size:20px;margin:4px 0}.report h3{font-size:15px;margin:16px 0 4px}
+.report table{width:100%;border-collapse:collapse;font-size:13px}.report td,.report th{padding:6px 4px;border-top:1px solid #EEF1EF;text-align:right}.report td:first-child,.report th:first-child{text-align:left}
 </style>
 </head>
 <body>
@@ -163,10 +165,11 @@ function homeView(){
  function row(a,v){return h('div',{class:'row'},h('span',{text:a}),h('span',{text:v}))}
  view(head(b.nom,OFF?'Mode hors connexion':'Votre boutique est prête.'),
   OFF||pend?h('div',{class:'card warn'},h('b',{text:OFF?'Pas de connexion internet':'Ventes en attente d’envoi'}),h('p',{class:'sm',style:'margin-top:6px',text:pend?pend+' vente(s) enregistrée(s) sur ce téléphone, envoyée(s) dès le retour du réseau.':'Vous pouvez continuer à vendre : tout sera envoyé ensuite.'}),(!OFF&&pend)?btn('Envoyer maintenant','soft',function(){syncOutbox(true)}):null):null,
+  can()&&!OFF?h('div',{id:'dash'}):null,
   btn('Nouvelle vente','',function(){CART=[];SALE={cl:'',rt:'montant',rv:'',pays:[{m:'especes',a:''}]};saleView()}),
-  btn('Historique des ventes','soft',function(){histView()}),btn('Produits et stock','soft',listView),btn('Clients','soft',function(){clientsView()}),can()&&!OFF?btn('Catégories','soft',catsView):null,can()?btn('Fournisseurs','soft',function(){fournView()}):null,can()?btn('Dépenses et résultat','soft',function(){depView()}):null,CT.role==='proprietaire'?btn('Équipe','soft',function(){equipeView()}):null,
+  btn('Historique des ventes','soft',function(){histView()}),btn('Produits et stock','soft',listView),btn('Clients','soft',function(){clientsView()}),can()&&!OFF?btn('Catégories','soft',catsView):null,can()?btn('Fournisseurs','soft',function(){fournView()}):null,can()?btn('Dépenses et résultat','soft',function(){depView()}):null,can()?btn('Rapports et statistiques','soft',function(){rapView()}):null,CT.role==='proprietaire'?btn('Équipe','soft',function(){equipeView()}):null,
   h('div',{class:'card'},row('Votre rôle',ROLES[CT.role]||CT.role),row('Formule',CT.ab&&CT.ab.formule?CT.ab.formule.nom:'Découverte'),row('Abonnement',CT.ab?(STAT[CT.ab.statut]||CT.ab.statut):'Actif'),row('Produits',String(CT.prods.length)),row('Stock faible ou en rupture',String(low)),can()?row('Valeur du stock',F(val)):null,row('Connecté avec',S.user&&S.user.email||'')),
-  btn('Se déconnecter','soft',logout))}
+  btn('Se déconnecter','soft',logout));if(can()&&!OFF)dashLoad()}
 
 /* ---------- produits ---------- */
 function card(p){
@@ -513,6 +516,77 @@ async function activiteView(){
  var box=h('div');ev.slice(0,60).forEach(function(e){box.appendChild(h('div',{class:'item'},h('div',{class:'mid'},h('b',{text:e.x}),h('small',{text:dfr(e.t)+' · '+(who[e.u]||'Ancien membre')}))))});
  if(!ev.length)box.appendChild(h('p',{class:'sub',style:'margin-top:16px',text:'Aucune activité pour l’instant.'}));
  view(bar('Activité de l’équipe',function(){equipeView()}),box)}
+
+/* ---------- statistiques et rapports ---------- */
+var RP={t:'mois',j:today(),m:today().slice(0,7),a:String(new Date().getFullYear())},RT={jour:'journalier',semaine:'hebdomadaire',mois:'mensuel',annee:'annuel'};
+function rpc(n,b){return call('/rest/v1/rpc/'+n,{method:'POST',body:b})}
+function bars(data,key,lab,hi){
+ var mx=Math.max.apply(null,data.map(function(x){return x[key]}).concat([1])),n=data.length,w=300/n,g=Math.min(2,w/5),t='';
+ data.forEach(function(x,i){var hh=Math.round(x[key]/mx*68),bw=Math.max(1,w-2*g),bx=i*w+g,l=lab(x,i,n);
+  t+='<rect x="'+bx.toFixed(1)+'" y="'+(80-hh)+'" width="'+bw.toFixed(1)+'" height="'+(x[key]>0?Math.max(hh,1):0)+'" rx="2" style="fill:'+(i===hi?'#0B3D2E':'#9CC2B3')+'"/>';
+  if(l)t+='<text x="'+(bx+bw/2).toFixed(1)+'" y="94" text-anchor="middle" style="fill:#4F5F58;font-size:9px">'+l+'</text>'});
+ var d=h('div');d.innerHTML='<svg viewBox="0 0 300 100" width="100%" role="img" aria-label="Évolution des ventes">'+t+'</svg>';return d}
+function lj(x,i,n){var d=x.p.slice(8);return (n<=14||i%Math.ceil(n/10)===0)?String(Number(d)):''}
+var MN=['J','F','M','A','M','J','J','A','S','O','N','D'];
+function lm(x){return MN[Number(x.p.slice(5,7))-1]}
+async function dashLoad(){
+ var t=today(),m1=t.slice(0,7)+'-01',a14=ymd(new Date(Date.now()-13*864e5));
+ try{var r=await Promise.all([rpc('stats_periode',{p_boutique:CT.b.id,p_debut:t,p_fin:t}),rpc('stats_periode',{p_boutique:CT.b.id,p_debut:m1,p_fin:t}),rpc('serie_ventes',{p_boutique:CT.b.id,p_debut:a14,p_fin:t,p_unite:'jour'})]);
+  var box=$('dash');if(!box||SCREEN!=='home')return;box.textContent='';
+  var j=r[0],m=r[1],rup=CT.prods.filter(function(p){return p.quantite<=0}).length;
+  function k(a,b,c){return h('div',{class:'card kpi'},h('b',{class:'k2',text:b}),h('span',{text:a}),c?h('div',{class:'sm',text:c}):null)}
+  box.appendChild(h('h2',{style:'font-size:16px;margin:18px 0 0',text:'Tableau de bord'}));
+  box.appendChild(h('div',{class:'row',style:'margin-top:10px'},k('Ventes du jour',F(j.ca),j.nb_ventes+' vente(s)'),k('Ventes du mois',F(m.ca),m.nb_ventes+' vente(s)')));
+  box.appendChild(h('div',{class:'row'},k('Bénéfice estimé (mois)',F(m.benefice_estime),'Réalisé : '+F(m.benefice_realise)),k('Dépenses (mois)',F(m.depenses),'Net : '+F(m.net))));
+  var c=h('div',{class:'card',style:'margin-top:10px'},h('b',{text:'Ventes des 14 derniers jours'}),bars(r[2],'ca',lj,r[2].length-1),h('p',{class:'sm',text:rup?rup+' produit(s) en rupture de stock':'Aucun produit en rupture'}));
+  box.appendChild(c)}catch(e){}}
+function periode(){
+ var t=RP.t,a,z;
+ if(t==='jour'){a=z=RP.j}
+ else if(t==='semaine'){var d=new Date(RP.j+'T00:00:00'),k=(d.getDay()+6)%7,m0=new Date(d.getFullYear(),d.getMonth(),d.getDate()-k);a=ymd(m0);z=ymd(new Date(m0.getFullYear(),m0.getMonth(),m0.getDate()+6))}
+ else if(t==='mois'){var d0=new Date(RP.m+'-01T00:00:00');a=RP.m+'-01';z=ymd(new Date(d0.getFullYear(),d0.getMonth()+1,0))}
+ else{a=RP.a+'-01-01';z=RP.a+'-12-31'}
+ return {a:a,z:z,u:t==='annee'?'mois':'jour'}}
+function plabel(P){return P.a===P.z?new Date(P.a+'T00:00:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):'Du '+P.a+' au '+P.z}
+function loadXLSX(){return window.XLSX?Promise.resolve():new Promise(function(ok,ko){var e=document.createElement('script');e.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';e.onload=ok;e.onerror=function(){ko(new Error('Export Excel indisponible : connexion internet requise.'))};document.head.appendChild(e)})}
+async function exportXlsx(P,st,se){
+ await loadXLSX();
+ var vs=await call('/rest/v1/ventes?select=numero,cree_le,total,remise_montant,paye,client:clients(nom)&boutique_id=eq.'+enc(CT.b.id)+'&cree_le=gte.'+enc(new Date(P.a+'T00:00:00').toISOString())+'&cree_le=lt.'+enc(new Date(new Date(P.z+'T00:00:00').getTime()+864e5).toISOString())+'&order=cree_le&limit=5000');
+ var wb=XLSX.utils.book_new();function add(n,rows){XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),n)}
+ add('Résumé',[[CT.b.nom],['Rapport '+RT[RP.t]],['Période',P.a+' au '+P.z],[],['Chiffre d’affaires (FCFA)',st.ca],['Nombre de ventes',st.nb_ventes],['Panier moyen',st.panier_moyen],['Remises accordées',st.remises],['Encaissé',st.encaisse],['Reste à encaisser',st.reste],['Coût des produits vendus',st.cout],['Bénéfice estimé',st.benefice_estime],['Bénéfice réalisé',st.benefice_realise],['Dépenses',st.depenses],['Résultat net',st.net]]);
+ add('Évolution',[['Période','Ventes (FCFA)','Nombre de ventes','Bénéfice estimé']].concat(se.map(function(x){return [x.p,x.ca,x.n,x.benefice]})));
+ add('Produits',[['Produit','Quantité','Ventes avant remise','Bénéfice avant remise']].concat(st.top_produits.map(function(x){return [x.nom,x.quantite,x.ca,x.benefice]})));
+ add('Moyens de paiement',[['Moyen','Montant']].concat(st.moyens.map(function(x){return [MOY[x.moyen]||x.moyen,x.montant]})));
+ add('Dépenses',[['Catégorie','Montant']].concat(st.depenses_categories.map(function(x){return [x.categorie,x.montant]})));
+ add('Ventes',[['Numéro','Date','Client','Total','Remise','Payé','Reste']].concat(vs.map(function(v){return [v.numero,dfr(v.cree_le),v.client?v.client.nom:'',v.total,v.remise_montant,v.paye,v.total-v.paye]})));
+ XLSX.writeFile(wb,'rapport-'+RT[RP.t]+'-'+P.a+(P.a===P.z?'':'_'+P.z)+'.xlsx')}
+async function rapView(){
+ SCREEN='rap';if(OFF){needNet('Rapports');return}
+ var P=periode(),st=null,se=[],err='';
+ try{var r=await Promise.all([rpc('stats_periode',{p_boutique:CT.b.id,p_debut:P.a,p_fin:P.z}),rpc('serie_ventes',{p_boutique:CT.b.id,p_debut:P.a,p_fin:P.z,p_unite:P.u})]);st=r[0];se=r[1]}catch(e){err=e.offline?'Pas de connexion internet.':e.message}
+ var seg=h('div',{class:'chips',style:'padding:6px 0'});[['jour','Jour'],['semaine','Semaine'],['mois','Mois'],['annee','Année']].forEach(function(t){seg.appendChild(h('button',{type:'button',class:'chip'+(RP.t===t[0]?' on':''),text:t[1],onclick:function(){RP.t=t[0];rapView()}}))});
+ var inp;
+ if(RP.t==='mois'){inp=h('input',{type:'month',value:RP.m,'aria-label':'Mois'});inp.onchange=function(){if(inp.value){RP.m=inp.value;rapView()}}}
+ else if(RP.t==='annee'){var y=new Date().getFullYear(),o=[];for(var i=0;i<6;i++)o.push([String(y-i),String(y-i)]);inp=sel(o,RP.a,'Année');inp.onchange=function(){RP.a=inp.value;rapView()}}
+ else{inp=h('input',{type:'date',value:RP.j,'aria-label':'Date'});inp.onchange=function(){if(inp.value){RP.j=inp.value;rapView()}}}
+ var out=[bar('Rapports et statistiques',homeView),h('div',{class:'card'},seg,inp)];
+ if(err){out.push(h('p',{class:'msg err',text:err}));view.apply(null,out);return}
+ var rep=h('div',{class:'card report'});
+ function row(a,b,bold){rep.appendChild(h('div',{class:'row',style:bold?'font-weight:800':''},h('span',{text:a}),h('span',{text:b})))}
+ rep.appendChild(h('div',{class:'logo',text:CT.b.nom}));rep.appendChild(h('h2',{text:'Rapport '+RT[RP.t]}));rep.appendChild(h('p',{class:'sm',text:plabel(P)}));
+ rep.appendChild(h('h3',{text:'Bilan des ventes'}));row('Chiffre d’affaires',F(st.ca),1);row('Nombre de ventes',String(st.nb_ventes));row('Panier moyen',F(st.panier_moyen));row('Remises accordées',F(st.remises));row('Encaissé',F(st.encaisse));row('Reste à encaisser',F(st.reste));
+ rep.appendChild(h('h3',{text:'Bilan des bénéfices'}));row('Coût des produits vendus',F(st.cout));row('Bénéfice estimé',F(st.benefice_estime),1);row('Bénéfice réalisé (encaissé)',F(st.benefice_realise));
+ rep.appendChild(h('h3',{text:'Bilan des dépenses'}));row('Total des dépenses',F(st.depenses),1);st.depenses_categories.forEach(function(x){row(x.categorie,F(x.montant))});
+ rep.appendChild(h('h3',{text:'Résultat net'}));row('Bénéfice estimé − dépenses',F(st.net),1);
+ rep.appendChild(h('h3',{text:'Évolution des ventes'}));rep.appendChild(bars(se,'ca',RP.t==='annee'?lm:lj,-1));
+ if(st.moyens.length){rep.appendChild(h('h3',{text:'Moyens de paiement'}));st.moyens.forEach(function(x){row(MOY[x.moyen]||x.moyen,F(x.montant))})}
+ if(st.top_produits.length){rep.appendChild(h('h3',{text:'Produits les plus vendus'}));var tb=h('table',{},h('tr',{},h('th',{text:'Produit'}),h('th',{text:'Qté'}),h('th',{text:'Ventes'}),h('th',{text:'Bénéfice'})));st.top_produits.forEach(function(x){tb.appendChild(h('tr',{},h('td',{text:x.nom}),h('td',{text:String(x.quantite)}),h('td',{text:F(x.ca)}),h('td',{text:F(x.benefice)})))});rep.appendChild(tb)}
+ rep.appendChild(h('p',{class:'sm',style:'margin-top:14px',text:'Bénéfice estimé = ventes − coût d’achat des produits vendus. Bénéfice réalisé = argent encaissé − ce coût. Résultat net = bénéfice estimé − dépenses. Les produits sont comptés avant remise.'}));
+ out.push(rep);
+ out.push(btn('Exporter en PDF','',function(){window.print()}));
+ var x=btn('Exporter en Excel','soft',function(){x.disabled=true;x.textContent='Préparation…';exportXlsx(P,st,se).then(function(){x.disabled=false;x.textContent='Exporter en Excel'}).catch(function(e){x.disabled=false;x.textContent='Exporter en Excel';toast(e.message)})});out.push(x);
+ out.push(btn('Partager le résumé','soft',function(){var t=[CT.b.nom,'Rapport '+RT[RP.t],plabel(P),'','Ventes : '+F(st.ca)+' ('+st.nb_ventes+' vente(s))','Bénéfice estimé : '+F(st.benefice_estime),'Dépenses : '+F(st.depenses),'Résultat net : '+F(st.net)].join('\n');if(navigator.share)navigator.share({title:'Rapport '+RT[RP.t],text:t}).catch(function(){});else{try{navigator.clipboard.writeText(t);toast('Résumé copié.')}catch(e){toast('Partage non disponible.')}}}));
+ view.apply(null,out)}
 load();start();
 </script>
 </body>
