@@ -164,11 +164,12 @@ function homeView(){
  CT.prods.forEach(function(p){val+=p.quantite*p.prix_achat});
  function row(a,v){return h('div',{class:'row'},h('span',{text:a}),h('span',{text:v}))}
  view(head(b.nom,OFF?'Mode hors connexion':'Votre boutique est prête.'),
+  subBanner(),
   OFF||pend?h('div',{class:'card warn'},h('b',{text:OFF?'Pas de connexion internet':'Ventes en attente d’envoi'}),h('p',{class:'sm',style:'margin-top:6px',text:pend?pend+' vente(s) enregistrée(s) sur ce téléphone, envoyée(s) dès le retour du réseau.':'Vous pouvez continuer à vendre : tout sera envoyé ensuite.'}),(!OFF&&pend)?btn('Envoyer maintenant','soft',function(){syncOutbox(true)}):null):null,
   can()&&!OFF?h('div',{id:'dash'}):null,
   btn('Nouvelle vente','',function(){CART=[];SALE={cl:'',rt:'montant',rv:'',pays:[{m:'especes',a:''}]};saleView()}),
-  btn('Historique des ventes','soft',function(){histView()}),btn('Produits et stock','soft',listView),btn('Clients','soft',function(){clientsView()}),can()&&!OFF?btn('Catégories','soft',catsView):null,can()?btn('Fournisseurs','soft',function(){fournView()}):null,can()?btn('Dépenses et résultat','soft',function(){depView()}):null,can()?btn('Rapports et statistiques','soft',function(){rapView()}):null,CT.role==='proprietaire'?btn('Équipe','soft',function(){equipeView()}):null,
-  h('div',{class:'card'},row('Votre rôle',ROLES[CT.role]||CT.role),row('Formule',CT.ab&&CT.ab.formule?CT.ab.formule.nom:'Découverte'),row('Abonnement',CT.ab?(STAT[CT.ab.statut]||CT.ab.statut):'Actif'),row('Produits',String(CT.prods.length)),row('Stock faible ou en rupture',String(low)),can()?row('Valeur du stock',F(val)):null,row('Connecté avec',S.user&&S.user.email||'')),
+  btn('Historique des ventes','soft',function(){histView()}),btn('Produits et stock','soft',listView),btn('Clients','soft',function(){clientsView()}),can()&&!OFF?btn('Catégories','soft',catsView):null,can()?btn('Fournisseurs','soft',function(){fournView()}):null,can()?btn('Dépenses et résultat','soft',function(){depView()}):null,can()?btn('Rapports et statistiques','soft',function(){rapView()}):null,CT.role==='proprietaire'?btn('Équipe','soft',function(){equipeView()}):null,CT.role==='proprietaire'?btn('Mon abonnement','soft',function(){aboView()}):null,
+  h('div',{class:'card'},row('Votre rôle',ROLES[CT.role]||CT.role),row('Formule',CT.ab&&CT.ab.formule?CT.ab.formule.nom:'Découverte'),row('Abonnement',aboInfo(CT.ab).t),row('Produits',String(CT.prods.length)),row('Stock faible ou en rupture',String(low)),can()?row('Valeur du stock',F(val)):null,row('Connecté avec',S.user&&S.user.email||'')),
   btn('Se déconnecter','soft',logout));if(can()&&!OFF)dashLoad()}
 
 /* ---------- produits ---------- */
@@ -484,7 +485,7 @@ function joinView(){
  var c=h('input',{placeholder:'XXXX-XXXX-XXXX',autocapitalize:'characters',autocomplete:'off',maxlength:'20'});
  view(head('Rejoindre une boutique','Entrez le code donné par le propriétaire.'),h('div',{class:'card'},lab('Code d’invitation',c),btn('Rejoindre','',function(){var v=c.value.trim();if(v.length<8){msg('Entrez le code complet.','err');return}
   run(async function(){var r=await call('/rest/v1/rpc/rejoindre_boutique',{method:'POST',body:{p_code:v}});
-   if(!r.ok){var m={invalide:'Code invalide ou expiré.',trop_de_tentatives:'Trop de tentatives. Réessayez dans une heure.',deja_membre:'Ce compte appartient déjà à une boutique.'};throw new Error(m[r.raison]||'Code refusé.')}
+   if(!r.ok){var m={invalide:'Code invalide ou expiré.',trop_de_tentatives:'Trop de tentatives. Réessayez dans une heure.',deja_membre:'Ce compte appartient déjà à une boutique.',limite:'Cette boutique a atteint la limite d’employés de sa formule.'};throw new Error(m[r.raison]||'Code refusé.')}
    await start()})},'go'),h('p',{id:'msg',class:'msg',role:'status'}),btn('Retour','soft',shopView)))}
 async function equipeView(code){
  SCREEN='equipe';if(OFF){needNet('Équipe');return}
@@ -587,6 +588,52 @@ async function rapView(){
  var x=btn('Exporter en Excel','soft',function(){x.disabled=true;x.textContent='Préparation…';exportXlsx(P,st,se).then(function(){x.disabled=false;x.textContent='Exporter en Excel'}).catch(function(e){x.disabled=false;x.textContent='Exporter en Excel';toast(e.message)})});out.push(x);
  out.push(btn('Partager le résumé','soft',function(){var t=[CT.b.nom,'Rapport '+RT[RP.t],plabel(P),'','Ventes : '+F(st.ca)+' ('+st.nb_ventes+' vente(s))','Bénéfice estimé : '+F(st.benefice_estime),'Dépenses : '+F(st.depenses),'Résultat net : '+F(st.net)].join('\n');if(navigator.share)navigator.share({title:'Rapport '+RT[RP.t],text:t}).catch(function(){});else{try{navigator.clipboard.writeText(t);toast('Résumé copié.')}catch(e){toast('Partage non disponible.')}}}));
  view.apply(null,out)}
+
+/* ---------- abonnement ---------- */
+function aboInfo(a){
+ if(!a)return {k:'actif',t:'Actif'};
+ if(a.statut==='suspendu')return {k:'susp',t:'Suspendu'};
+ if(a.statut!=='actif')return {k:'exp',t:'Expiré'};
+ if(!a.fin)return {k:'actif',t:'Actif (sans date de fin)'};
+ var j=Math.ceil((new Date(a.fin).getTime()-Date.now())/864e5);
+ if(j>5)return {k:'actif',j:j,t:'Actif · '+j+' jours restants'};
+ if(j>=0)return {k:'bientot',j:j,t:'Expire dans '+j+' jour(s)'};
+ if(j>=-7)return {k:'grace',j:j,t:'Expiré : délai de grâce ('+(7+j)+' jour(s) restants)'};
+ return {k:'exp',t:'Expiré : lecture seule'}}
+function subBanner(){
+ var i=aboInfo(CT.ab);if(i.k==='actif')return null;
+ var tx={bientot:'Votre abonnement expire bientôt.',grace:'Abonnement expiré : renouvelez-le avant la fin du délai de grâce, sinon la boutique passera en lecture seule.',exp:'Abonnement expiré : la boutique est en lecture seule (vos données sont conservées).',susp:'Compte suspendu : contactez le support.'}[i.k];
+ return h('div',{class:'card warn'},h('b',{text:i.t}),h('p',{class:'sm',style:'margin-top:6px',text:tx}),CT.role==='proprietaire'&&i.k!=='susp'&&!OFF?btn('Renouveler mon abonnement','soft',function(){aboView()}):null)}
+var DEM={en_attente:['En attente de validation','b-org'],validee:['Validée','b-grn'],refusee:['Refusée','b-red']};
+function lim(n){return n==null?'illimités':String(n)}
+async function aboView(){
+ SCREEN='abo';if(OFF){needNet('Mon abonnement');return}
+ var fs=[],ds=[],pr={},ab=null,err='';
+ try{var r=await Promise.all([call('/rest/v1/formules?select=id,nom,prix_fcfa,max_produits,max_employes&order=prix_fcfa'),call('/rest/v1/demandes_abonnement?select=id,formule_id,montant,moyen,reference,statut,note_admin,cree_le,debut_periode,fin_periode&boutique_id=eq.'+enc(CT.b.id)+'&order=cree_le.desc&limit=30'),call('/rest/v1/parametres_plateforme?select=cle,valeur'),call('/rest/v1/abonnements?select=formule_id,statut,fin&boutique_id=eq.'+enc(CT.b.id))]);
+  fs=r[0];ds=r[1];r[2].forEach(function(x){pr[x.cle]=x.valeur});ab=r[3][0];if(ab){CT.ab=Object.assign({},CT.ab||{},{statut:ab.statut,fin:ab.fin});saveCache()}}
+ catch(e){err=e.offline?'Pas de connexion internet.':e.message}
+ var i=aboInfo(ab),cur=fs.find(function(f){return ab&&f.id===ab.formule_id}),out=[bar('Mon abonnement',homeView)];
+ if(err){out.push(h('p',{class:'msg err',text:err}));view.apply(null,out);return}
+ out.push(h('div',{class:'card'},h('b',{text:'Formule '+(cur?cur.nom:'—')}),h('p',{style:'margin-top:6px',text:i.t}),ab&&ab.fin?h('p',{class:'sm',text:'Date de fin : '+new Date(ab.fin).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'})}):null,cur?h('p',{class:'sm',text:'Limites : '+lim(cur.max_produits)+' produits, '+cur.max_employes+' employé(s)'}):null));
+ var pend=ds.find(function(d){return d.statut==='en_attente'});
+ if(pend){var c=h('div',{class:'card warn'},h('b',{text:'Demande en attente de validation'}),h('p',{class:'sm',style:'margin-top:6px',text:F(pend.montant)+' · '+(MOY[pend.moyen]||pend.moyen)+' · réf. '+pend.reference+'. Votre abonnement sera activé dès que votre paiement aura été vérifié.'}));
+  var cb=btn('Annuler cette demande','red',function(){if(!cb.dataset.s){cb.dataset.s=1;cb.textContent='Confirmer l’annulation';return}run2(async function(){await call('/rest/v1/demandes_abonnement?id=eq.'+pend.id,{method:'DELETE'});aboView()})});c.appendChild(cb);out.push(c)}
+ out.push(h('h2',{style:'margin-top:18px;font-size:16px',text:'Les formules'}));
+ fs.forEach(function(f){var mine=ab&&f.id===ab.formule_id;
+  out.push(h('div',{class:'card'},h('div',{style:'display:flex;justify-content:space-between;align-items:center'},h('b',{text:f.nom}),mine?h('span',{class:'badge b-grn',text:'Actuelle'}):null),h('div',{class:'big',style:'font-size:24px',text:f.prix_fcfa?F(f.prix_fcfa)+' / mois':'Gratuit'}),h('p',{class:'sm',text:lim(f.max_produits)+' produits · '+f.max_employes+' employé(s)'}),
+   f.prix_fcfa&&!pend?btn(mine?'Renouveler':'Choisir cette formule','soft',function(){payView(f,pr)}):null))});
+ out.push(h('h2',{style:'margin-top:18px;font-size:16px',text:'Historique des paiements'}));
+ ds.forEach(function(d){var f=fs.find(function(x){return x.id===d.formule_id}),st=DEM[d.statut];out.push(h('div',{class:'item'},h('div',{class:'mid'},h('b',{text:(f?f.nom:d.formule_id)+' · '+F(d.montant)}),h('small',{text:dfr(d.cree_le)+' · '+(MOY[d.moyen]||d.moyen)+' · '+d.reference+(d.statut==='validee'&&d.fin_periode?' · jusqu’au '+new Date(d.fin_periode).toLocaleDateString('fr-FR'):'')+(d.note_admin?' · '+d.note_admin:'')})),h('span',{class:'badge '+st[1],text:st[0]})))});
+ if(!ds.length)out.push(h('p',{class:'sub',text:'Aucun paiement pour l’instant.'}));
+ view.apply(null,out)}
+function payView(f,pr){
+ var key={wave:'wave_numero',orange_money:'orange_money_numero',mtn_momo:'mtn_momo_numero'},mo=sel([['wave','Wave'],['orange_money','Orange Money'],['mtn_momo','MTN MoMo']],'wave','Moyen de paiement'),num=h('p',{style:'margin-top:8px;font-weight:700'}),ref=h('input',{maxlength:'40',placeholder:'Ex : référence reçue par SMS','aria-label':'Référence de la transaction',autocomplete:'off'});
+ function upd(){var n=pr[key[mo.value]];num.textContent=n?'Envoyez '+F(f.prix_fcfa)+' au '+n:'Numéro de paiement non configuré : contactez le support.'}
+ mo.onchange=upd;upd();
+ view(bar('Payer · '+f.nom,aboView),h('div',{class:'card'},h('b',{text:'1. Envoyez le montant'}),lab('Moyen de paiement',mo),num,pr.instructions?h('p',{class:'sm',style:'margin-top:8px',text:pr.instructions}):null),
+  h('div',{class:'card'},h('b',{text:'2. Indiquez la référence'}),lab('Référence de la transaction',ref),h('p',{class:'sm',style:'margin-top:8px',text:'Vous la trouverez dans le SMS de confirmation. Votre abonnement est activé dès que le paiement est vérifié : rien n’est activé automatiquement.'}),
+   btn('J’ai payé : envoyer ma demande','',function(){var v=ref.value.trim();if(v.length<4){msg('Entrez la référence de la transaction.','err');return}if(!pr[key[mo.value]]){msg('Numéro de paiement non configuré.','err');return}
+    run(async function(){await call('/rest/v1/rpc/demander_abonnement',{method:'POST',body:{p_boutique:CT.b.id,p_formule:f.id,p_moyen:mo.value,p_reference:v}});toast('Demande envoyée.');aboView()})},'go'),h('p',{id:'msg',class:'msg',role:'status'})))}
 load();start();
 </script>
 </body>
