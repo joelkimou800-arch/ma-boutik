@@ -168,7 +168,7 @@ function homeView(){
   OFF||pend?h('div',{class:'card warn'},h('b',{text:OFF?'Pas de connexion internet':'Ventes en attente d’envoi'}),h('p',{class:'sm',style:'margin-top:6px',text:pend?pend+' vente(s) enregistrée(s) sur ce téléphone, envoyée(s) dès le retour du réseau.':'Vous pouvez continuer à vendre : tout sera envoyé ensuite.'}),(!OFF&&pend)?btn('Envoyer maintenant','soft',function(){syncOutbox(true)}):null):null,
   can()&&!OFF?h('div',{id:'dash'}):null,
   btn('Nouvelle vente','',function(){CART=[];SALE={cl:'',rt:'montant',rv:'',pays:[{m:'especes',a:''}]};saleView()}),
-  btn('Historique des ventes','soft',function(){histView()}),btn('Produits et stock','soft',listView),btn('Clients','soft',function(){clientsView()}),can()&&!OFF?btn('Catégories','soft',catsView):null,can()?btn('Fournisseurs','soft',function(){fournView()}):null,can()?btn('Dépenses et résultat','soft',function(){depView()}):null,can()?btn('Rapports et statistiques','soft',function(){rapView()}):null,CT.role==='proprietaire'?btn('Équipe','soft',function(){equipeView()}):null,CT.role==='proprietaire'?btn('Mon abonnement','soft',function(){aboView()}):null,
+  btn('Historique des ventes','soft',function(){histView()}),btn('Produits et stock','soft',listView),btn('Clients','soft',function(){clientsView()}),can()&&!OFF?btn('Catégories','soft',catsView):null,can()?btn('Fournisseurs','soft',function(){fournView()}):null,can()?btn('Dépenses et résultat','soft',function(){depView()}):null,can()?btn('Rapports et statistiques','soft',function(){rapView()}):null,CT.role==='proprietaire'?btn('Équipe','soft',function(){equipeView()}):null,CT.role==='proprietaire'?btn('Mon abonnement','soft',function(){aboView()}):null,CT.admin&&!OFF?btn('Administration','soft',function(){admView()}):null,
   h('div',{class:'card'},row('Votre rôle',ROLES[CT.role]||CT.role),row('Formule',CT.ab&&CT.ab.formule?CT.ab.formule.nom:'Découverte'),row('Abonnement',aboInfo(CT.ab).t),row('Produits',String(CT.prods.length)),row('Stock faible ou en rupture',String(low)),can()?row('Valeur du stock',F(val)):null,row('Connecté avec',S.user&&S.user.email||'')),
   btn('Se déconnecter','soft',logout));if(can()&&!OFF)dashLoad()}
 
@@ -249,7 +249,7 @@ async function start(){
   if(!m||!m.length){shopView();return}
   CT.b=m[0].boutique;CT.role=m[0].role;
   var a=await call('/rest/v1/abonnements?select=statut,fin,formule:formules(nom)&boutique_id=eq.'+encodeURIComponent(CT.b.id));CT.ab=a&&a[0];
-  await loadAll();homeView();syncOutbox();
+  await loadAll();try{CT.admin=(await call('/rest/v1/rpc/est_admin',{method:'POST',body:{}}))===true}catch(e){CT.admin=false}homeView();syncOutbox();
  }catch(e){if(S&&S.access_token&&e.offline&&offlineStart())return;if(!S||!S.access_token)authView();else errView(e.message)}}
 async function logout(){
  try{if(S)await fetch(API+'/auth/v1/logout',{method:'POST',headers:hdr(S.access_token)})}catch(e){}
@@ -634,6 +634,47 @@ function payView(f,pr){
   h('div',{class:'card'},h('b',{text:'2. Indiquez la référence'}),lab('Référence de la transaction',ref),h('p',{class:'sm',style:'margin-top:8px',text:'Vous la trouverez dans le SMS de confirmation. Votre abonnement est activé dès que le paiement est vérifié : rien n’est activé automatiquement.'}),
    btn('J’ai payé : envoyer ma demande','',function(){var v=ref.value.trim();if(v.length<4){msg('Entrez la référence de la transaction.','err');return}if(!pr[key[mo.value]]){msg('Numéro de paiement non configuré.','err');return}
     run(async function(){await call('/rest/v1/rpc/demander_abonnement',{method:'POST',body:{p_boutique:CT.b.id,p_formule:f.id,p_moyen:mo.value,p_reference:v}});toast('Demande envoyée.');aboView()})},'go'),h('p',{id:'msg',class:'msg',role:'status'})))}
+
+/* ---------- administration de la plateforme ---------- */
+var AD='paiements',ADH=false;
+async function admView(){
+ SCREEN='adm';if(OFF||!CT.admin){needNet('Administration');return}
+ var out=[bar('Administration',homeView)],ch=h('div',{class:'chips',style:'padding:6px 0'});
+ [['paiements','Paiements'],['boutiques','Boutiques'],['revenus','Revenus'],['formules','Formules'],['reglages','Réglages']].forEach(function(t){ch.appendChild(h('button',{type:'button',class:'chip'+(AD===t[0]?' on':''),text:t[1],onclick:function(){AD=t[0];admView()}}))});
+ out.push(ch);
+ try{
+  if(AD==='paiements'){
+   var l=await rpc('admin_demandes',{p_statut:ADH?'toutes':'en_attente'});
+   out.push(btn(ADH?'Voir seulement les demandes en attente':'Voir aussi l’historique','soft',function(){ADH=!ADH;admView()}));
+   l.forEach(function(d){var st=DEM[d.statut],c=h('div',{class:'card'},h('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},h('b',{text:d.boutique}),h('span',{class:'badge '+st[1],text:st[0]})),h('p',{class:'sm',text:d.email||''}),h('p',{style:'margin-top:6px',text:F(d.montant)+' · '+(MOY[d.moyen]||d.moyen)+' · '+d.formule_id}),h('p',{style:'font-weight:700;overflow-wrap:anywhere',text:'Réf. '+d.reference}),h('p',{class:'sm',text:dfr(d.cree_le)+(d.note_admin?' · '+d.note_admin:'')}));
+    if(d.statut==='en_attente'){var note=h('input',{maxlength:'120',placeholder:'Note (facultative)','aria-label':'Note'}),v=btn('Valider : paiement reçu','',function(){if(!v.dataset.s){v.dataset.s=1;v.textContent='Confirmer : activer l’abonnement';return}run2(async function(){await rpc('valider_demande',{p_demande:d.id,p_valider:true,p_note:note.value.trim()||null});toast('Abonnement activé.');admView()})}),rf=btn('Refuser','red',function(){if(!rf.dataset.s){rf.dataset.s=1;rf.textContent='Confirmer le refus';return}run2(async function(){await rpc('valider_demande',{p_demande:d.id,p_valider:false,p_note:note.value.trim()||'Refusée'});admView()})});c.appendChild(note);c.appendChild(v);c.appendChild(rf)}
+    out.push(c)});
+   if(!l.length)out.push(h('p',{class:'sub',text:'Aucune demande.'}))}
+  else if(AD==='boutiques'){
+   var bs=await rpc('admin_boutiques',{});
+   out.push(h('p',{class:'sm',text:bs.length+' boutique(s). Vous voyez les effectifs, jamais le contenu des ventes ni des clients.'}));
+   bs.forEach(function(b){var i=aboInfo(b.statut?{statut:b.statut,fin:b.fin}:null),sus=b.statut==='suspendu',c=h('div',{class:'card'},h('div',{style:'display:flex;justify-content:space-between;align-items:center;gap:8px'},h('b',{text:b.nom}),h('span',{class:'badge '+(sus?'b-red':i.k==='actif'?'b-grn':'b-org'),text:sus?'Suspendue':i.t.split(' · ')[0]})),h('p',{class:'sm',text:b.email||'—'}),h('p',{style:'margin-top:6px',text:'Formule '+(b.formule_id||'—')+(b.fin?' · fin le '+new Date(b.fin).toLocaleDateString('fr-FR'):'')}),h('p',{class:'sm',text:b.nb_produits+' produit(s) · '+b.nb_ventes+' vente(s) · '+b.nb_membres+' membre(s) · créée le '+new Date(b.cree_le).toLocaleDateString('fr-FR')}));
+    var sb=btn(sus?'Réactiver ce compte':'Suspendre ce compte',sus?'soft':'red',function(){if(!sb.dataset.s){sb.dataset.s=1;sb.textContent='Confirmer';return}run2(async function(){await rpc('admin_suspendre',{p_boutique:b.id,p_suspendre:!sus});toast(sus?'Compte réactivé.':'Compte suspendu.');admView()})});c.appendChild(sb);out.push(c)})}
+  else if(AD==='revenus'){
+   var r=await rpc('admin_revenus',{}),c2=h('div',{class:'card'});
+   function row(a,b,bold){c2.appendChild(h('div',{class:'row',style:bold?'font-weight:800':''},h('span',{text:a}),h('span',{text:b})))}
+   row('Total encaissé (abonnements)',F(r.total),1);row('Demandes en attente',String(r.en_attente));row('Utilisateurs inscrits',String(r.utilisateurs));row('Boutiques créées',String(r.boutiques));row('Boutiques actives',String(r.boutiques_actives));row('Abonnements payants actifs',String(r.payantes_actives));row('Comptes suspendus',String(r.suspendues));row('Ventes enregistrées (toutes boutiques)',String(r.ventes_total));
+   out.push(c2);out.push(h('h2',{style:'margin-top:18px;font-size:16px',text:'Paiements validés par mois'}));
+   r.par_mois.forEach(function(m){out.push(h('div',{class:'item'},h('div',{class:'mid'},h('b',{text:F(m.montant)}),h('small',{text:m.mois+' · '+m.nb+' paiement(s)'}))))});
+   if(!r.par_mois.length)out.push(h('p',{class:'sub',text:'Aucun paiement validé pour l’instant.'}))}
+  else if(AD==='formules'){
+   var fs=await call('/rest/v1/formules?select=id,nom,prix_fcfa,max_produits,max_employes&order=prix_fcfa');
+   fs.forEach(function(f){var pr=h('input',{type:'number',inputmode:'numeric',min:'0',value:f.prix_fcfa,'aria-label':'Prix par mois'}),mp=h('input',{type:'number',inputmode:'numeric',min:'1',value:f.max_produits==null?'':f.max_produits,placeholder:'Illimité','aria-label':'Produits maximum'}),me=h('input',{type:'number',inputmode:'numeric',min:'0',value:f.max_employes,'aria-label':'Employés maximum'});if(f.id==='decouverte')pr.disabled=true;
+    out.push(h('div',{class:'card'},h('b',{text:f.nom}),lab('Prix par mois (FCFA)',pr),lab('Produits maximum (vide = illimité)',mp),lab('Employés maximum',me),btn('Enregistrer','soft',function(){run2(async function(){await rpc('admin_formule_maj',{p_id:f.id,p_prix:Math.round(Number(pr.value)||0),p_max_produits:mp.value===''?null:Math.round(Number(mp.value)),p_max_employes:Math.round(Number(me.value)||0)});toast('Formule enregistrée.');admView()})})))});
+   out.push(h('p',{class:'sm',text:'Un changement de prix ne touche que les futures demandes. Les limites s’appliquent tout de suite : une boutique qui les dépasse garde ses données mais ne peut plus en ajouter.'}))}
+  else{
+   var pm=await rpc('admin_parametres',{}),jr=await call('/rest/v1/journal_admin?select=action,cible,detail,cree_le&order=cree_le.desc&limit=30');
+   [['wave_numero','Numéro Wave'],['orange_money_numero','Numéro Orange Money'],['mtn_momo_numero','Numéro MTN MoMo'],['instructions','Instructions de paiement']].forEach(function(k){var i=h('input',{value:pm[k[0]]||'',maxlength:'300'});out.push(h('div',{class:'card'},lab(k[1],i),btn('Enregistrer','soft',function(){run2(async function(){await rpc('admin_parametre',{p_cle:k[0],p_valeur:i.value.trim()});toast('Enregistré.')})})))});
+   out.push(h('h2',{style:'margin-top:18px;font-size:16px',text:'Journal des actions'}));
+   jr.forEach(function(j){out.push(h('div',{class:'item'},h('div',{class:'mid'},h('b',{text:j.action}),h('small',{text:dfr(j.cree_le)+(j.cible?' · '+String(j.cible).slice(0,8):'')}))))});
+   if(!jr.length)out.push(h('p',{class:'sub',text:'Aucune action pour l’instant.'}))}
+ }catch(e){out.push(h('p',{class:'msg err',text:e.offline?'Pas de connexion internet.':e.message}))}
+ view.apply(null,out)}
 load();start();
 </script>
 </body>
